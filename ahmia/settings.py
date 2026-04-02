@@ -10,15 +10,25 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.0/ref/settings/
 """
 from pathlib import Path
-from decouple import config
+
+from decouple import Config, RepositoryEnv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+# Always load `.env` from the project root (next to manage.py), not from the process cwd.
+config = Config(RepositoryEnv(BASE_DIR / ".env"))
+
+
+def _split_csv(value: str) -> list[str]:
+    return [x.strip() for x in value.split(",") if x.strip()]
 
 # You can filter terms and/or show some helpful content to the user
+_BANNED_TERMS_PATH = BASE_DIR / "banned_terms.map"
+if not _BANNED_TERMS_PATH.is_file():
+    _BANNED_TERMS_PATH = Path("/etc/nginx/banned_terms.map")
 FILTER_TERMS_AND_SHOW_HELP = [
     line[3:-5].strip()
-    for line in open("/etc/nginx/banned_terms.map")
+    for line in open(_BANNED_TERMS_PATH, encoding="utf-8")
     if line.startswith('"~*') and line.strip().endswith('" 1;')
 ]
 
@@ -32,26 +42,80 @@ ELASTICSEARCH_CA_CERTS = config('ES_CA_CERTS', default='/etc/elasticsearch/certs
 ELASTICSEARCH_TIMEOUT = config('ELASTICSEARCH_TIMEOUT', cast=int, default=60)
 VERIFY_CERT = config('VERIFY_CERT', cast=bool, default=False)
 
+# Route Elasticsearch traffic through Tor (SOCKS5). Requires Tor listening locally
+# (default 127.0.0.1:9050). Set ES_URL to a reachable host or onion as appropriate.
+USE_TOR = config('USE_TOR', cast=bool, default=False)
+TOR_SOCKS_PROXY = config('TOR_SOCKS_PROXY', default='socks5h://127.0.0.1:9050')
+
 SALT = config('SALT', default='secret_salt_value')
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.0/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-_2r8zw$f^8)j1n8o*3va^9wt784fqtn%^t1!4*lr2!s#1k7zyh'
+# SECURITY: set SECRET_KEY in the environment for production (never commit real keys).
+SECRET_KEY = config(
+    "SECRET_KEY",
+    default="django-insecure-_2r8zw$f^8)j1n8o*3va^9wt784fqtn%^t1!4*lr2!s#1k7zyh",
+)
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = False
+DEBUG = config("DEBUG", default=False, cast=bool)
 
-ALLOWED_HOSTS = [
-    '127.0.0.1',
-    'localhost',
-    '.ahmia.fi',   # Allow domain and subdomains
-    '.ahmia.fi.',  # Also allow FQDN and subdomains
-    '.juhanurmihxlp77nkq76byazcldy2hlmovfu2epvl5ankdibsot4csyd.onion',
-    '.juhanurmihxlp77nkq76byazcldy2hlmovfu2epvl5ankdibsot4csyd.onion.',
-    '46.19.38.63'
-]
+# Host header validation: do not list raw public IPs unless you intend to serve by IP.
+# Example: "127.0.0.1,localhost,.ahmia.fi,.example.onion,203.0.113.10"
+ALLOWED_HOSTS = _split_csv(
+    config(
+        "ALLOWED_HOSTS",
+        default=(
+            "127.0.0.1,localhost,"
+            ".ahmia.fi,.ahmia.fi.,"
+            ".juhanurmihxlp77nkq76byazcldy2hlmovfu2epvl5ankdibsot4csyd.onion,"
+            ".juhanurmihxlp77nkq76byazcldy2hlmovfu2epvl5ankdibsot4csyd.onion."
+        ),
+    )
+)
+# runserver 0.0.0.0:8000 makes browsers send Host: 0.0.0.0:8000 — allow in DEBUG only.
+if DEBUG:
+    _ah = list(ALLOWED_HOSTS)
+    for _h in ("0.0.0.0", "[::1]"):
+        if _h not in _ah:
+            _ah.append(_h)
+    ALLOWED_HOSTS = _ah
+
+# For HTTPS deployments behind a reverse proxy that terminates TLS (set via env).
+SECURE_SSL = config("SECURE_SSL", default=False, cast=bool)
+if SECURE_SSL:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = config("SECURE_SSL_REDIRECT", default=True, cast=bool)
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = config("SECURE_HSTS_SECONDS", default=31536000, cast=int)
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+else:
+    SECURE_SSL_REDIRECT = False
+    SESSION_COOKIE_SECURE = False
+    CSRF_COOKIE_SECURE = False
+    SECURE_HSTS_SECONDS = 0
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+
+USE_X_FORWARDED_HOST = config("USE_X_FORWARDED_HOST", default=False, cast=bool)
+
+# --- ZK-oriented privacy hardening (browser minimal disclosure, not SNARK proofs) ---
+ZK_HARDENING = config("ZK_HARDENING", default=True, cast=bool)
+# Empty = use built-in restrictive Permissions-Policy in ZkHardeningMiddleware.
+ZK_PERMISSIONS_POLICY = config("ZK_PERMISSIONS_POLICY", default="")
+# Cross-Origin-Resource-Policy: set to blank to omit if something breaks (subresources/CDN).
+ZK_CORP_HEADER = config("ZK_CORP_HEADER", default="same-site")
+
+if SECURE_SSL and ZK_HARDENING:
+    SECURE_HSTS_PRELOAD = config("SECURE_HSTS_PRELOAD", default=False, cast=bool)
+else:
+    SECURE_HSTS_PRELOAD = False
+
+SECURE_CROSS_ORIGIN_OPENER_POLICY = config(
+    "SECURE_CROSS_ORIGIN_OPENER_POLICY",
+    default="same-origin",
+)
 
 HELP_DOMAINS = [
     'webropol.com',
@@ -77,11 +141,14 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
-    'django.middleware.security.SecurityMiddleware',
-    'django.middleware.common.CommonMiddleware',
-    'django.contrib.sessions.middleware.SessionMiddleware',
-    'django.contrib.messages.middleware.MessageMiddleware',
-    'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    "django.middleware.security.SecurityMiddleware",
+    "ahmia.middleware.ZkHardeningMiddleware",
+    "ahmia.middleware.DisallowUnwantedHttpMethodsMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
 ROOT_URLCONF = 'ahmia.urls'
@@ -142,3 +209,60 @@ STATICFILES_DIRS = [
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.0/ref/settings/#default-auto-field
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# --- Hardening: cookies, framing, uploads (tune via env in production) ---
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_HTTPONLY = True
+CSRF_COOKIE_SAMESITE = "Lax"
+X_FRAME_OPTIONS = "DENY"
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+
+_csrf_trusted = config("CSRF_TRUSTED_ORIGINS", default="")
+CSRF_TRUSTED_ORIGINS = _split_csv(_csrf_trusted)
+
+# Limit POST body and multipart abuse (search uses GET; add form is small)
+DATA_UPLOAD_MAX_MEMORY_SIZE = config(
+    "DATA_UPLOAD_MAX_MEMORY_SIZE", default=2_621_440, cast=int
+)  # 2.5 MiB
+DATA_UPLOAD_MAX_NUMBER_FIELDS = config(
+    "DATA_UPLOAD_MAX_NUMBER_FIELDS", default=100, cast=int
+)
+FILE_UPLOAD_MAX_MEMORY_SIZE = min(
+    262_144,
+    DATA_UPLOAD_MAX_MEMORY_SIZE,
+)
+
+# --- Groth16 SNARK verification (real pairing check via snarkjs CLI) ---
+# Place verification_key.json under ZK_ARTIFACTS_DIR; never commit secrets.
+ZK_ARTIFACTS_DIR = Path(
+    config("ZK_ARTIFACTS_DIR", default=str(BASE_DIR / "zk_artifacts"))
+).resolve()
+ZK_PROOF_VERIFY_ENABLED = config("ZK_PROOF_VERIFY_ENABLED", default=False, cast=bool)
+_zk_snarkjs = config("ZK_SNARKJS_BIN", default="snarkjs")
+_local_snarkjs = BASE_DIR / "node_modules" / ".bin" / "snarkjs"
+if _zk_snarkjs == "snarkjs" and _local_snarkjs.is_file():
+    ZK_SNARKJS_BIN = str(_local_snarkjs.resolve())
+else:
+    ZK_SNARKJS_BIN = _zk_snarkjs
+ZK_GROTH16_VK_PATH = config("ZK_GROTH16_VK_PATH", default="")
+ZK_VERIFY_API_TOKEN = config("ZK_VERIFY_API_TOKEN", default="")
+ZK_VERIFY_TIMEOUT_SEC = config("ZK_VERIFY_TIMEOUT_SEC", default=15, cast=int)
+ZK_VERIFY_MAX_BODY_BYTES = config("ZK_VERIFY_MAX_BODY_BYTES", default=262_144, cast=int)
+
+# --- OpenRouter: AI threat-intel assistant (/intel/) — paste-only, defensive triage ---
+OPENROUTER_API_KEY = config("OPENROUTER_API_KEY", default="")
+OPENROUTER_MODEL = config("OPENROUTER_MODEL", default="openai/gpt-4o-mini")
+OPENROUTER_TIMEOUT_SEC = config("OPENROUTER_TIMEOUT_SEC", default=90, cast=int)
+OPENROUTER_HTTP_REFERER = config("OPENROUTER_HTTP_REFERER", default="")
+OPENROUTER_APP_TITLE = config("OPENROUTER_APP_TITLE", default="Ahmia Threat Intel")
+
+# --- TI Agent API (/api/ti/v1/) — JWT (HS256), OpenRouter synthesis; data feeds are operator-supplied ---
+TI_JWT_SECRET = config("TI_JWT_SECRET", default="")
+TI_ACCESS_TOKEN_TTL_SEC = config("TI_ACCESS_TOKEN_TTL_SEC", default=900, cast=int)
+TI_REFRESH_TOKEN_TTL_SEC = config("TI_REFRESH_TOKEN_TTL_SEC", default=604800, cast=int)
+TI_CLIENT_ID = config("TI_CLIENT_ID", default="")
+TI_CLIENT_SECRET = config("TI_CLIENT_SECRET", default="")
+# Optional: comma-separated extra client_id:secret pairs for multiple API clients (id:secret,id2:secret2)
+TI_CLIENT_CREDENTIALS = config("TI_CLIENT_CREDENTIALS", default="")

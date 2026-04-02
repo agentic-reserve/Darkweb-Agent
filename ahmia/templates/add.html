@@ -22,7 +22,8 @@
 
       <div id="ahmiaFormContainer">
         <form id="addOnion" method="post" action="">
-          <input type="url" name="onion" title="onion">
+          {% csrf_token %}
+          <input type="url" name="onion" title="onion" maxlength="255" autocomplete="off">
           <input type="submit" value="{% trans "Add" %}">
         </form>
 

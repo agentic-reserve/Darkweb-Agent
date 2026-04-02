@@ -64,6 +64,18 @@
                title="{% trans "Add a hidden service to our index." %}">{% trans "Add Service" %}
             </a>
           </li>
+          <li>
+            <a href="{% url 'threat-intel' %}"
+               title="{% trans "Defensive AI-assisted triage for pasted indicators (OpenRouter)." %}">
+              {% trans "Threat intel" %}
+            </a>
+          </li>
+          <li>
+            <a href="{% url 'ti-agent-portal' %}"
+               title="{% trans "TI Agent: JWT API and capability modules (OpenRouter)." %}">
+              {% trans "TI agent" %}
+            </a>
+          </li>
         </ul>
         <ul class="secondary">
           <li>

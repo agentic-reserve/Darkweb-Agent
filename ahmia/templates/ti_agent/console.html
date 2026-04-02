@@ -1,0 +1,89 @@
+{% extends 'core.html' %}
+{% load i18n %}
+
+{% block title %}{% trans "TI Agent (OpenRouter)" %} &mdash; Ahmia{% endblock %}
+
+{% block body %}
+  <div id="ahmiaAboutPage">
+    <h1>{% trans "Dark web threat intelligence agent" %}</h1>
+
+    <p class="end">
+      {% blocktrans %}
+        Capability modules (DT, TT, CL, CDS, CB, UB, RM, GM, LM) orchestrate
+        <strong>defensive</strong> analysis via OpenRouter on text <strong>you paste</strong>.
+        Automatic searches of breaches, Telegram, or dark web indexes require separate
+        lawful data-provider integrations on your side.
+      {% endblocktrans %}
+    </p>
+
+    <div style="border:1px solid #c00;padding:12px;margin:1em 0;background:#fff8f8;">
+      <strong>{% trans "Use policy" %}:</strong>
+      {% blocktrans %}
+        Lawful defensive security only. Do not submit secrets or data you are not authorized to process.
+      {% endblocktrans %}
+    </div>
+
+    {% if not ti_jwt_ready %}
+      <p style="color:#a00;"><strong>{% trans "Configuration" %}:</strong>
+        {% trans "Set TI_JWT_SECRET (at least 32 characters) in the environment." %}</p>
+    {% elif not ti_credentials_configured %}
+      <p style="color:#a00;"><strong>{% trans "Configuration" %}:</strong>
+        {% trans "Set TI_CLIENT_ID and TI_CLIENT_SECRET for browser login and API tokens." %}</p>
+    {% endif %}
+
+    {% if query_error %}
+      <p style="color:#a00;"><strong>{% trans "Error" %}:</strong> {{ query_error }}</p>
+    {% endif %}
+
+    {% if ti_authenticated %}
+      <p>{% trans "Signed in as" %} <code>{{ ti_client_sub }}</code></p>
+      <form method="post" action="{% url 'ti-agent-logout' %}" style="margin-bottom:1em;">
+        {% csrf_token %}
+        <button type="submit">{% trans "Log out" %}</button>
+      </form>
+
+      <h2>{% trans "Run capability" %}</h2>
+      <form method="post" action="{% url 'ti-agent-query' %}">
+        {% csrf_token %}
+        <p>
+          <label for="cap">{% trans "Capability" %}</label><br>
+          <select name="capability" id="cap" required>
+            {% for c in capabilities %}
+              <option value="{{ c.code }}">{{ c.code }} — {{ c.name }}</option>
+            {% endfor %}
+          </select>
+        </p>
+        <p>
+          <label for="q">{% trans "Query / paste" %}</label><br>
+          <textarea name="query" id="q" rows="12" cols="80" required style="width:100%;max-width:56rem;"></textarea>
+        </p>
+        <p><input type="submit" value="{% trans "Analyze" %}"></p>
+      </form>
+
+      {% if query_result %}
+        <h2>{% trans "Analysis" %}</h2>
+        <div class="intel-analysis" style="white-space:pre-wrap;font-family:system-ui,sans-serif;line-height:1.5;">{{ query_result }}</div>
+      {% endif %}
+    {% else %}
+      <h2>{% trans "Sign in (session stores refresh token server-side)" %}</h2>
+      <form method="post" action="{% url 'ti-agent-login' %}">
+        {% csrf_token %}
+        <table class="formtable">
+          <tr><th><label for="cid">client_id</label></th><td><input name="client_id" id="cid" autocomplete="username" required></td></tr>
+          <tr><th><label for="csec">client_secret</label></th><td><input type="password" name="client_secret" id="csec" autocomplete="current-password" required></td></tr>
+        </table>
+        <p><input type="submit" value="{% trans "Sign in" %}"></p>
+      </form>
+    {% endif %}
+
+    <h2>{% trans "API" %}</h2>
+    <p class="end">
+      {% blocktrans %}
+        <code>POST /api/ti/v1/auth/token/</code> with JSON <code>client_id</code> / <code>client_secret</code>
+        (or HTTP Basic) returns access and refresh JWTs.
+        <code>POST /api/ti/v1/query/</code> with <code>Authorization: Bearer &lt;access&gt;</code> and JSON
+        <code>{"capability":"DT","query":"..."}</code>.
+      {% endblocktrans %}
+    </p>
+  </div>
+{% endblock %}

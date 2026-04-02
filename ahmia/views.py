@@ -4,8 +4,6 @@ import hashlib
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from operator import itemgetter
-from elasticsearch import Elasticsearch
-
 from django.conf import settings
 from django.template import loader
 from django.template.loader import render_to_string
@@ -13,23 +11,32 @@ from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseRedire
 from django.urls import reverse_lazy
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import TemplateView, FormView, ListView
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
+from elastic_transport import ConnectionError as EsConnectionError
+from elastic_transport import ConnectionTimeout
+from elastic_transport import TlsError
 from django.contrib import messages
 from django.db import IntegrityError
 
 from .forms import AddOnionForm
 from .models import HiddenWebsite, BannedWebsite
+from .es_client import build_elasticsearch_client
 from .validators import allowed_url, extract_domain_from_url
 
 # Initialize Elasticsearch client outside of the view class to reuse the connection
-es_client = Elasticsearch(
-    hosts=[settings.ELASTICSEARCH_SERVER],
-    http_auth=(settings.ELASTICSEARCH_USERNAME, settings.ELASTICSEARCH_PASSWORD),
-    ca_certs=settings.ELASTICSEARCH_CA_CERTS,
-    verify_certs=settings.VERIFY_CERT,
-    ssl_show_warn=settings.VERIFY_CERT,
-    timeout=settings.ELASTICSEARCH_TIMEOUT
-)
+es_client = build_elasticsearch_client()
+
+# Elasticsearch unreachable / TLS / SOCKS failures (not HTTP ApiError from the cluster)
+_ES_TRANSPORT_ERRORS = (ConnectionTimeout, EsConnectionError, TlsError)
+
+
+def elasticsearch_unavailable_response(request):
+    """503 when the index cannot be reached (timeout, refused, TLS, etc.)."""
+    return render(
+        request,
+        "elasticsearch_unavailable.html",
+        status=503,
+    )
 
 SECRET_SALT = settings.SALT
 
@@ -170,9 +177,12 @@ class ElasticsearchBaseListView(TokenMixin, ListView):
 
     def get(self, request, *args, **kwargs):
         """Handle GET requests and inject the search results into the context."""
-        self.object_list = self.get_queryset(**kwargs)
-        context = self.get_context_data(object_list=self.object_list, **kwargs)
-        return self.render_to_response(context)
+        try:
+            self.object_list = self.get_queryset(**kwargs)
+            context = self.get_context_data(object_list=self.object_list, **kwargs)
+            return self.render_to_response(context)
+        except _ES_TRANSPORT_ERRORS:
+            return elasticsearch_unavailable_response(request)
 
 class OnionListView(ElasticsearchBaseListView):
     """Displays a list of .onion domains as a plain text page."""
@@ -485,9 +495,11 @@ class TorResultsView(ElasticsearchBaseListView):
         kwargs['q'] = search_term
         kwargs['page'] = request.GET.get('page', 0)
 
-        self.get_queryset(**kwargs)
-
-        self.filter_hits()
+        try:
+            self.get_queryset(**kwargs)
+            self.filter_hits()
+        except _ES_TRANSPORT_ERRORS:
+            return elasticsearch_unavailable_response(request)
 
         kwargs['time'] = round(time.time() - start, 2)
 

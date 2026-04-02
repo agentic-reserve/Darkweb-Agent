@@ -1,21 +1,20 @@
 """ Validators used by forms and models. """
 import re
 from urllib.parse import urlparse
-from elasticsearch import Elasticsearch
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 from django.conf import settings
+from elastic_transport import ConnectionError as EsConnectionError
+from elastic_transport import ConnectionTimeout
+from elastic_transport import TlsError
+
+from .es_client import build_elasticsearch_client
+
+_ES_TRANSPORT_ERRORS = (ConnectionTimeout, EsConnectionError, TlsError)
 
 def get_elasticsearch_client():
     """ Connection to the Elasticsearch index """
-    return Elasticsearch(
-        hosts=[settings.ELASTICSEARCH_SERVER],
-        http_auth=(settings.ELASTICSEARCH_USERNAME, settings.ELASTICSEARCH_PASSWORD),
-        ca_certs=settings.ELASTICSEARCH_CA_CERTS,
-        verify_certs=settings.VERIFY_CERT,
-        ssl_show_warn=settings.VERIFY_CERT,
-        timeout=settings.ELASTICSEARCH_TIMEOUT
-    )
+    return build_elasticsearch_client()
 
 def extract_domain_from_url(url):
     """ Removes protocol, subdomain and url path """
@@ -36,20 +35,25 @@ def allowed_url(url):
 def validate_status(value):
     """Test if an onion domain is not banned."""
     es = get_elasticsearch_client()
-    response = es.search(
-        index=settings.ELASTICSEARCH_INDEX,
-        body={
-            "query": {
-                "bool": {
-                    "must": [
-                        {"term": {"domain.keyword": value}},  # .keyword for exact match in ES 7+
-                        {"term": {"is_banned": True}}  # Assuming 'is_banned' is a boolean field
-                    ]
+    try:
+        response = es.search(
+            index=settings.ELASTICSEARCH_INDEX,
+            body={
+                "query": {
+                    "bool": {
+                        "must": [
+                            {"term": {"domain.keyword": value}},  # .keyword for exact match in ES 7+
+                            {"term": {"is_banned": True}}  # Assuming 'is_banned' is a boolean field
+                        ]
+                    }
                 }
-            }
-        },
-        size=0  # We're only interested in the count
-    )
+            },
+            size=0  # We're only interested in the count
+        )
+    except _ES_TRANSPORT_ERRORS:
+        raise ValidationError(
+            _("The search index is unavailable; try again later.")
+        ) from None
     # In Elasticsearch 7+, the count can be found in response['hits']['total']
     # in 7.10+ it could be an int
     total = response['hits']['total']

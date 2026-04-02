@@ -1,0 +1,19 @@
+{% extends 'core.html' %}
+{% load i18n %}
+{% load static %}
+
+{% block title %}{% trans "Search unavailable" %} &mdash; Ahmia{% endblock %}
+
+{% block body %}
+  <div id="ahmiaAboutPage">
+    <h1>{% trans "Search temporarily unavailable" %}</h1>
+    <p>
+      {% blocktrans %}
+        The search index could not be reached. If you are running Ahmia locally,
+        ensure Elasticsearch is running and that ES_URL in your environment matches
+        a reachable host (disable Tor for the Elasticsearch client if the index is on your LAN).
+      {% endblocktrans %}
+    </p>
+    <p><a href="{% url 'home' %}">{% trans "Back to home" %}</a></p>
+  </div>
+{% endblock %}

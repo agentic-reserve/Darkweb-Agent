@@ -1,0 +1,18 @@
+# Optional nginx additions (merge into your server/location blocks as appropriate).
+# Not loaded automatically — copy snippets you need into django-ahmia or site config.
+
+# Reject proxy-style methods at the edge (belt-and-suspenders with Django middleware).
+map $request_method $block_bad_method {
+    default 0;
+    TRACE   1;
+    TRACK   1;
+}
+
+# Stricter body size on non-static paths (adjust; main site uses 75M elsewhere).
+# client_max_body_size 2m;
+
+# If ($block_bad_method) { return 405; }
+
+# Limit concurrent connections per IP (clearnet only; less useful for Tor).
+# limit_conn_zone $binary_remote_addr zone=perip:10m;
+# limit_conn perip 20;

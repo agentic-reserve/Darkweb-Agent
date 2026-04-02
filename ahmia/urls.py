@@ -21,6 +21,9 @@ from django.views.static import serve
 from django.conf import settings
 
 from . import views
+from .zk import views as zk_views
+from .threat_intel.views import ThreatIntelView
+from .ti_agent import views as ti_views
 
 urlpatterns = [
     path('', views.HomepageView.as_view(), name='home'),
@@ -28,6 +31,15 @@ urlpatterns = [
     path('terms/', views.TermsView.as_view(), name='terms'),
     path('about/', views.AboutView.as_view(), name='about'),
     path('legal/', views.LegalView.as_view(), name='legal'),
+    path("intel/", ThreatIntelView.as_view(), name="threat-intel"),
+    path("ti-agent/", ti_views.TiAgentPortalView.as_view(), name="ti-agent-portal"),
+    path("ti-agent/login/", ti_views.TiAgentLoginView.as_view(), name="ti-agent-login"),
+    path("ti-agent/query/", ti_views.TiAgentQueryView.as_view(), name="ti-agent-query"),
+    path("ti-agent/logout/", ti_views.TiAgentLogoutView.as_view(), name="ti-agent-logout"),
+    path("api/ti/v1/auth/token/", ti_views.auth_token, name="ti-auth-token"),
+    path("api/ti/v1/auth/refresh/", ti_views.auth_refresh, name="ti-auth-refresh"),
+    path("api/ti/v1/capabilities/", ti_views.capabilities_list, name="ti-capabilities"),
+    path("api/ti/v1/query/", ti_views.query_capability, name="ti-query"),
     path('blacklist/', views.BlacklistView.as_view(), name='blacklist'),
     path('blacklist/banned/', cache_page(60 * 60)(views.BannedDomainListView.as_view()),
         name='domains-banned'),
@@ -39,6 +51,11 @@ urlpatterns = [
     path('address/', cache_page(60 * 60)(views.AddressListView.as_view()), name='address'),
     path('search/redirect', views.onion_redirect, name="onion-redirect"),
     path('search/', views.TorResultsView.as_view(), name="results"),
+    path(
+        "api/zk/groth16/verify/",
+        zk_views.groth16_verify,
+        name="zk-groth16-verify",
+    ),
     #re_path(r'^static/(?P<path>.*)$', serve, {'document_root': settings.STATIC_ROOT}),
     re_path(r'^robots\.txt$', TemplateView.as_view(template_name='robots.txt',
                                                    content_type='text/plain')),

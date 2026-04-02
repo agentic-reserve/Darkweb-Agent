@@ -2,6 +2,7 @@
 *.bak
 *.log
 venv/
+.venv/
 ahmia/banned_domains.txt
 onionAddDatabase
 .DS_Store
@@ -9,3 +10,14 @@ ahmia/migrations/
 ahmia/__pycache__
 .env
 staticfiles
+zk_artifacts/*
+!zk_artifacts/.gitkeep
+!zk_artifacts/verification_key.json
+!zk_artifacts/sample_proof.json
+!zk_artifacts/sample_public.json
+# Circom / ceremony scratch (large)
+*.ptau
+*_final.zkey
+multiplier_*.zkey
+circuits/build/
+node_modules/

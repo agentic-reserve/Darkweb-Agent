@@ -1,0 +1,29 @@
+{
+  "name": "ahmia-site",
+  "version": "1.0.0",
+  "description": "![https://ahmia.fi/](https://raw.githubusercontent.com/ahmia/ahmia-site/master/ahmia-logotype.png)",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "zk:circuit": "circom2 circuits/multiplier.circom --r1cs --wasm --sym -o circuits/build/",
+    "zk:witness": "node circuits/build/multiplier_js/generate_witness.js circuits/build/multiplier_js/multiplier.wasm circuits/input.json circuits/build/witness.wtns",
+    "zk:prove": "snarkjs groth16 prove multiplier_final.zkey circuits/build/witness.wtns zk_artifacts/sample_proof.json zk_artifacts/sample_public.json",
+    "zk:verify-cli": "snarkjs groth16 verify zk_artifacts/verification_key.json zk_artifacts/sample_public.json zk_artifacts/sample_proof.json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ahmia/ahmia-site.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/ahmia/ahmia-site/issues"
+  },
+  "homepage": "https://github.com/ahmia/ahmia-site#readme",
+  "dependencies": {
+    "circom2": "^0.2.22",
+    "snarkjs": "^0.7.6"
+  }
+}
